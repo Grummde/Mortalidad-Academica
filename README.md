@@ -68,6 +68,7 @@ El cálculo se probó con el archivo de corte 2 de 2026-2 y coincide con el Info
 
 ## Personalización y licencias
 
-- Título, colores y tipografía: variables CSS al comienzo de la etiqueta `<style>`.
+- Título, colores y tipografía: variables CSS al comienzo de la etiqueta `<style>`. El estilo usa el naranja institucional del logo (#E9571D) y neutros cálidos, con modo oscuro automático.
+- Logo: versión horizontal oficial de la Fundación (Drive de Diseño, «UMERANI LOGO HORIZONTAL.png»), incrustada en `index.html` para que la página no dependa de archivos externos.
 - La página no hace conexiones externas: la etiqueta `Content-Security-Policy` bloquea el envío de datos y la librería de lectura de Excel va incluida en el mismo archivo.
 - Incluye SheetJS (xlsx 0.18.5, Apache-2.0) para leer y escribir archivos de Excel.
