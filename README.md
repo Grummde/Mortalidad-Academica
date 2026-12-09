@@ -6,13 +6,14 @@ Página web de un solo archivo (`index.html`) que lee el Excel de mortalidad aca
 - **Grupos críticos:** plan de refuerzo con prioridad, acción sugerida y dependencia de notas 0,0.
 - **Alertas por estudiante:** niveles Alta, Media y Baja para el seguimiento de Bienestar.
 - **Notas 0,0:** lista para verificar con los docentes y escenario sin esas notas.
+- **Cierre: asignaturas perdidas:** al terminar el periodo, lista de estudiantes que reprobaron asignaturas, con cuáles y su nota final, descargable en Excel (.xlsx) o PDF.
 
 El panel **no guarda ni envía datos**. Al cerrar la pestaña, la información desaparece.
 
 ## Publicar en GitHub Pages (plan gratuito)
 
 1. Cree un repositorio **público**, por ejemplo `panel-mortalidad`. El plan gratuito de GitHub Pages solo funciona con repositorios públicos.
-2. Suba `index.html`, `README.md` y `.gitignore`. **No suba ningún Excel.**
+2. Suba `index.html`, `README.md` y `.gitignore` (con el punto inicial: sin él no funciona). **No suba ningún Excel.**
 3. En el repositorio, vaya a **Settings > Pages**. En «Build and deployment», elija **Deploy from a branch**, rama `main` y carpeta `/ (root)`. Guarde.
 4. Espere uno o dos minutos. La dirección será `https://SU-USUARIO.github.io/panel-mortalidad/`.
 5. Abra la dirección, arrastre el Excel y use el panel.
@@ -39,6 +40,19 @@ Como la página es pública, cualquiera que conozca la dirección puede abrir el
 - Se ignoran las filas vacías y los encabezados repetidos.
 - Si existe una hoja que empiece por «Informe», se toman de ahí la nota aprobatoria (B5), el promedio mínimo del quinto momento (B6) y la nota máxima (B7), y se compara el total institucional.
 - Los programas se toman del nombre de la hoja (por ejemplo, «TECNOLOGIA 2026-2»).
+
+## Informe de cierre del periodo
+
+Cuando el Excel trae los cuatro momentos, el panel abre la pestaña **Cierre: asignaturas perdidas**.
+
+- **Nota final** = promedio de BÁSICO, INTERMEDIO, APROPIACIÓN y AVANZA (25 % cada uno, art. 52 del Reglamento Estudiantil). Se aprueba con 4,0 (o la nota de B5 del «Informe»).
+- **Pérdida:** nota final menor que la aprobatoria, aun con 5.º momento (art. 56). No se calcula la pérdida por inasistencia (art. 45).
+- **QUINTO MOMENTO** (columna opcional): una nota igual o mayor que la aprobatoria, o el texto «Aprobó» o «Sí», cuenta como aprobada con 5.º momento, solo si el promedio alcanzaba el mínimo (3,5).
+- **DEFINITIVA** o **NOTA FINAL** (columna opcional): si existe, el panel usa esa nota tal cual.
+- Las inscripciones a las que les falta algún momento no se clasifican y salen en la hoja «Notas incompletas».
+- **Excel:** hojas Resumen, Estudiantes, Detalle perdidas, Por asignatura y, si aplica, Notas incompletas.
+- **PDF:** el botón abre el cuadro de impresión del navegador; elija «Guardar como PDF». El documento sale en horizontal, con resumen por programa, lista de estudiantes, asignaturas con pérdidas y espacios de firma.
+- Ambos respetan los filtros y la opción «Mostrar nombres de estudiantes».
 
 ## Reglas de cálculo
 

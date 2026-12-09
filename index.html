@@ -146,6 +146,34 @@ footer{padding:20px clamp(14px,3vw,34px);color:var(--muted);font-size:.8rem;bord
   .row{grid-template-columns:1fr}
   .ledger b{font-size:1.6rem}
 }
+/* Informe de cierre */
+.lost-list{margin:0;padding-left:1.1em}
+.lost-list li{margin:0 0 2px}
+.lost-list .nf{font-variant-numeric:tabular-nums;color:var(--red);font-weight:600}
+.lost-list .tag{font-size:.74rem;color:var(--muted)}
+.impl{font-size:.8rem;color:var(--muted);min-width:200px;max-width:320px}
+#printArea{display:none}
+@media print{
+  body.print-cierre > *:not(#printArea){display:none!important}
+  body.print-cierre #printArea{display:block!important}
+  #printArea{font-family:var(--sans);color:#000;font-size:9.5pt}
+  #printArea h1{font-size:15pt;margin:0 0 2pt}
+  #printArea h2{font-size:11.5pt;margin:12pt 0 4pt}
+  #printArea .pmeta{margin:0 0 8pt;color:#333}
+  #printArea table{font-size:8.5pt;border:1px solid #999;width:100%}
+  #printArea th,#printArea td{border:1px solid #bbb;padding:3pt 5pt;position:static}
+  #printArea th{background:#e8eeee!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  #printArea tr{break-inside:avoid}
+  #printArea thead{display:table-header-group}
+  #printArea .lost-list .nf{color:#000}
+  #printArea .tstud td:nth-child(3){min-width:130pt}
+  #printArea .tstud td:nth-child(8){min-width:200pt}
+  #printArea .tstud td:nth-child(9){font-size:7.5pt;max-width:150pt}
+  #printArea .sign{display:grid;grid-template-columns:1fr 1fr;gap:30pt;margin-top:34pt}
+  #printArea .sign div{border-top:1px solid #000;padding-top:4pt}
+  #printArea .pnote{font-size:8pt;color:#333;margin-top:10pt}
+  @page{size:letter landscape;margin:14mm 12mm}
+}
 @media print{
   .bar-sticky,.top-actions,.params,.toolbar .btn,footer{display:none!important}
   body{background:#fff}
@@ -189,7 +217,7 @@ td em,th em{font-style:normal;color:var(--muted);font-size:.9em}
   <input type="file" id="file" accept=".xlsx,.xlsm" hidden>
   <button type="button" class="btn primary" id="btnPick">Elegir archivo</button>
   <div class="facts" style="margin-top:28px">
-    <div><h3>Qué obtiene</h3><p>Resultados por programa, semestre y jornada; grupos que necesitan refuerzo; lista de estudiantes con alerta temprana y control de notas en 0,0.</p></div>
+    <div><h3>Qué obtiene</h3><p>Resultados por programa, semestre y jornada; grupos que necesitan refuerzo; lista de estudiantes con alerta temprana; control de notas en 0,0 y, al cierre, el informe de estudiantes con asignaturas perdidas en Excel o PDF.</p></div>
     <div><h3>Qué necesita</h3><p>El Excel de la Coordinación, con las hojas de notas (columnas NOMBRES, BÁSICO, INTERMEDIO, SEMESTRE, JORNADA, DOCENTE y ASIGNATURA). Si trae la hoja «Informe», el panel verifica que sus cifras coincidan.</p></div>
     <div><h3>Privacidad</h3><p>Los nombres de estudiantes y docentes aparecen como códigos hasta que usted los active. Los archivos que exporte son de su responsabilidad.</p></div>
   </div>
@@ -223,6 +251,7 @@ td em,th em{font-style:normal;color:var(--muted);font-size:.9em}
     </div>
     <nav class="tabs" role="tablist" aria-label="Secciones">
       <button type="button" role="tab" data-tab="resumen" aria-controls="p-resumen" aria-selected="true">Resumen</button>
+      <button type="button" role="tab" data-tab="cierre" aria-controls="p-cierre" aria-selected="false">Cierre: asignaturas perdidas</button>
       <button type="button" role="tab" data-tab="grupos" aria-controls="p-grupos" aria-selected="false">Grupos críticos</button>
       <button type="button" role="tab" data-tab="alertas" aria-controls="p-alertas" aria-selected="false">Alertas por estudiante</button>
       <button type="button" role="tab" data-tab="ceros" aria-controls="p-ceros" aria-selected="false">Notas 0,0</button>
@@ -231,12 +260,15 @@ td em,th em{font-style:normal;color:var(--muted);font-size:.9em}
   </div>
   <main>
     <section class="panel" role="tabpanel" id="p-resumen"></section>
+    <section class="panel" role="tabpanel" id="p-cierre" hidden></section>
     <section class="panel" role="tabpanel" id="p-grupos" hidden></section>
     <section class="panel" role="tabpanel" id="p-alertas" hidden></section>
     <section class="panel" role="tabpanel" id="p-ceros" hidden></section>
     <section class="panel" role="tabpanel" id="p-guia" hidden></section>
   </main>
 </div>
+
+<div id="printArea" aria-hidden="true"></div>
 
 <footer>
   Panel de uso interno. Calcula con las reglas del Reglamento Estudiantil (nota mínima 4,0; cuatro momentos de 25 %; quinto momento). Incluye SheetJS (Apache-2.0) para leer y escribir archivos de Excel.
@@ -319,7 +351,9 @@ function parseWorkbook(XLSX, wb) {
     head.forEach((h, idx) => {
       const map = { 'NOMBRES': 'name', 'BASICO': 'b', 'INTERMEDIO': 'i', 'APROPIACION': 'a', 'AVANZA': 'f',
         'SEMESTRE': 'sem', 'JORNADA': 'jor', 'GRUPO': 'grp', 'DOCENTE': 'doc', 'ASIGNATURA': 'asig', 'PUEDE APROBAR?': 'pa' };
-      const key = map[h] || (h.indexOf('PUEDE APROBAR') >= 0 ? 'pa' : null);
+      const key = map[h] || (h.indexOf('PUEDE APROBAR') >= 0 ? 'pa'
+        : /QUINTO|^5\W{0,3}(O\W{0,2})?MOMENTO/.test(h) ? 'q5'
+        : /DEFINITIVA|NOTA FINAL/.test(h) ? 'def' : null);
       if (key && col[key] == null) col[key] = idx;
     });
     for (const need of ['name', 'asig', 'b', 'i']) {
@@ -343,7 +377,9 @@ function parseWorkbook(XLSX, wb) {
         sem: isNaN(semN) ? null : semN, jor: jor || 'SIN DATO', grp,
         doc: col.doc != null && row[col.doc] ? titleCase(row[col.doc]) : 'Sin docente',
         asig: String(asigRaw).trim().replace(/\s+/g, ' '), akey: normKey(asigRaw),
-        pa: col.pa != null ? row[col.pa] : null
+        pa: col.pa != null ? row[col.pa] : null,
+        q5: col.q5 != null ? row[col.q5] : null,
+        def: col.def != null ? parseNote(row[col.def]) : null
       };
       rec.dkey = normKey(rec.doc);
       recs.push(rec);
@@ -382,7 +418,9 @@ function parseWorkbook(XLSX, wb) {
     }
     informe = { params, total };
   }
-  return { recs, warnings, period, informe };
+  const cols = { q5: dataSheets.some(sh => sh.rows[sh.hi].some(h => /QUINTO|^5\W{0,3}(O\W{0,2})?MOMENTO/.test(normHead(h)))),
+    def: dataSheets.some(sh => sh.rows[sh.hi].some(h => /DEFINITIVA|NOTA FINAL/.test(normHead(h)))) };
+  return { recs, warnings, period, informe, cols };
 }
 
 /* ---------------- Cálculo ---------------- */
@@ -494,8 +532,80 @@ function suggestedAction(g, pendingName) {
   return '';
 }
 
+/* ---------------- Cierre del periodo (Reglamento Estudiantil, arts. 49, 52 y 56) ----------------
+   Nota final = promedio de los cuatro momentos (25 % cada uno). Aprueba con la nota aprobatoria (4,0).
+   Si el Excel trae la columna DEFINITIVA (o NOTA FINAL), se usa esa nota.
+   Si trae QUINTO MOMENTO: una nota igual o mayor a la aprobatoria, o el texto «Aprobó»/«Sí», cuenta como
+   aprobada con 5.º momento (nota final = nota aprobatoria), solo si el promedio alcanzaba el mínimo del 5.º. */
+function q5Approved(v, P) {
+  if (v == null) return null;
+  if (typeof v === 'number') return isFinite(v) ? v + 1e-9 >= P.pass : null;
+  const t = normHead(v);
+  if (!t) return null;
+  if (/^(SI|S|APROB|APRUEBA|APROBO|APROBADO|APROBADA)\b/.test(t)) return true;
+  if (/^(NO|N|REPROB|NO APROB|PERDIO|NO PRESENTO|NP)\b/.test(t)) return false;
+  const n = parseNote(v);
+  return n == null ? null : n + 1e-9 >= P.pass;
+}
+function closeRecord(r, P) {
+  const eps = 1e-9;
+  r.missing = MOM.filter(m => r[m.k] == null).map(m => m.n);
+  r.q5ok = q5Approved(r.q5, P);
+  if (r.def != null) {
+    r.final = r.def; r.src = 'Definitiva del Excel';
+    r.fin = r.def + eps >= P.pass ? 'APR' : 'REP';
+  } else if (r.missing.length) {
+    r.final = null; r.src = ''; r.fin = 'INC';
+  } else {
+    const avg = (r.b + r.i + r.a + r.f) / 4;
+    r.final = avg; r.src = 'Promedio de los 4 momentos';
+    if (avg + eps >= P.pass) r.fin = 'APR';
+    else if (avg + eps >= P.min5 && r.q5ok === true) { r.fin = 'APR5'; r.final = P.pass; r.src = 'Aprobada con 5.º momento'; }
+    else if (avg + eps >= P.min5) r.fin = 'REP5';
+    else r.fin = 'REP';
+  }
+  r.lost = r.fin === 'REP' || r.fin === 'REP5';
+  r.avg4 = r.missing.length ? null : (r.b + r.i + r.a + r.f) / 4;
+  return r;
+}
+function art56(n) {
+  if (!n) return '';
+  return n >= 4
+    ? 'Art. 56 b: 4 o más asignaturas reprobadas por primera vez. Solo podrá matricular y cursar estas asignaturas en el siguiente periodo.'
+    : 'Art. 56 a: entre 1 y 3 asignaturas reprobadas por primera vez. Debe matricularlas y cursarlas obligatoriamente en el siguiente periodo.';
+}
+function buildClosure(recs, P) {
+  recs.forEach(r => closeRecord(r, P));
+  const map = new Map();
+  for (const r of recs) {
+    const k = r.prog + '|' + r.nkey;
+    let s = map.get(k);
+    if (!s) { s = { key: k, prog: r.prog, nkey: r.nkey, name: r.name, recs: [] }; map.set(k, s); }
+    s.recs.push(r);
+  }
+  const mode = arr => {
+    const c = new Map(); arr.forEach(v => c.set(v, (c.get(v) || 0) + 1));
+    return [...c.entries()].sort((a, b) => b[1] - a[1] || (a[0] > b[0] ? 1 : -1))[0][0];
+  };
+  const out = [];
+  for (const s of map.values()) {
+    s.sem = mode(s.recs.map(r => r.sem == null ? 0 : r.sem)) || null;
+    s.jor = mode(s.recs.map(r => r.jor));
+    s.insc = s.recs.length;
+    s.lostRecs = s.recs.filter(r => r.lost).sort((a, b) => (a.sem || 0) - (b.sem || 0) || a.asig.localeCompare(b.asig, 'es'));
+    s.nLost = s.lostRecs.length;
+    s.nApr = s.recs.filter(r => r.fin === 'APR' || r.fin === 'APR5').length;
+    s.nInc = s.recs.filter(r => r.fin === 'INC').length;
+    s.nZeroLost = s.lostRecs.filter(r => r.zeros > 0).length;
+    s.nRep5 = s.lostRecs.filter(r => r.fin === 'REP5').length;
+    s.impl = art56(s.nLost);
+    out.push(s);
+  }
+  return out;
+}
+
 if (typeof module !== 'undefined') {
-  module.exports = { MOM, DEFAULTS, parseWorkbook, evaluatedMoments, classifyAll, summarize, buildStudents, buildGroups, suggestedAction, titleCase, normKey };
+  module.exports = { MOM, DEFAULTS, parseWorkbook, evaluatedMoments, classifyAll, summarize, buildStudents, buildGroups, suggestedAction, titleCase, normKey, closeRecord, buildClosure, q5Approved, art56 };
 }
 
 /* ============ INTERFAZ ============ */
@@ -513,7 +623,7 @@ const App = {
   params: Object.assign({}, DEFAULTS), fileParams: null,
   filters: { prog: '', sem: '', jor: '', asig: '' },
   showNames: false, showDoc: false, excludeZeros: false,
-  tab: 'resumen', sort: {}, ui: { prio: 'con', level: '', q: '', qa: '', qv: '' },
+  tab: 'resumen', sort: {}, ui: { prio: 'con', level: '', q: '', qa: '', qv: '', nl: '', qc: '' }, cols: { q5: false, def: false }, closure: [],
   recs: [], moments: [], students: [], groups: [], alias: new Map(), dalias: new Map()
 };
 
@@ -527,7 +637,7 @@ function loadBuffer(buf, name) {
     const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
     const res = parseWorkbook(XLSX, wb);
     if (!res.recs.length) throw new Error('No encontré hojas con notas. El archivo debe tener hojas con las columnas NOMBRES, BÁSICO, INTERMEDIO, SEMESTRE, JORNADA, DOCENTE y ASIGNATURA.');
-    App.recs = res.recs; App.fileName = name; App.period = res.period; App.informe = res.informe; App.warnings = res.warnings;
+    App.recs = res.recs; App.fileName = name; App.period = res.period; App.informe = res.informe; App.warnings = res.warnings; App.cols = res.cols;
     App.params = Object.assign({}, DEFAULTS);
     App.fileParams = null;
     if (res.informe && res.informe.params && res.informe.params.pass != null) {
@@ -539,8 +649,9 @@ function loadBuffer(buf, name) {
     }
     App.filters = { prog: '', sem: '', jor: '', asig: '' };
     App.excludeZeros = false;
-    App.ui = { prio: 'con', level: '', q: '', qa: '', qv: '' };
+    App.ui = { prio: 'con', level: '', q: '', qa: '', qv: '', nl: '', qc: '' };
     App.sort = {};
+    App.tab = evaluatedMoments(res.recs).length === 4 ? 'cierre' : 'resumen';
     showMsg('');
     $('#welcome').hidden = true; $('#app').hidden = false; $('#paramsBox').hidden = true;
     $('#hdrTools').hidden = false;
@@ -563,6 +674,7 @@ function recompute() {
   classifyAll(App.recs, App.params, App.excludeZeros);
   App.moments = evaluatedMoments(App.recs);
   App.students = buildStudents(App.recs, App.params);
+  App.closure = buildClosure(App.recs, App.params);
   const sk = App.students.map(s => s.key).sort();
   App.alias = new Map(sk.map((k, i) => [k, 'Estudiante ' + String(i + 1).padStart(3, '0')]));
   const dk = [...new Set(App.recs.map(r => r.dkey))].sort();
@@ -761,6 +873,169 @@ function renderResumen() {
   $('#p-resumen').innerHTML = html;
 }
 
+/* ---------- Pestaña: Cierre del periodo ---------- */
+const FIN_LABEL = { APR: 'Aprobada', APR5: 'Aprobada con 5.º momento', REP: 'Reprobada', REP5: 'Reprobada (podía presentar 5.º momento)', INC: 'Notas incompletas' };
+function closureStudents() {
+  const keys = new Set(fRecs().filter(r => r.lost).map(r => r.prog + '|' + r.nkey));
+  return App.closure.filter(s => keys.has(s.key));
+}
+function closureRows() {
+  let rows = closureStudents();
+  const u = App.ui;
+  if (u.nl === '1') rows = rows.filter(s => s.nLost === 1);
+  else if (u.nl === '23') rows = rows.filter(s => s.nLost >= 2 && s.nLost <= 3);
+  else if (u.nl === '4') rows = rows.filter(s => s.nLost >= 4);
+  const q = u.qc.trim().toLowerCase();
+  if (q) rows = rows.filter(s => sname(s).toLowerCase().includes(q) || s.lostRecs.some(r => r.asig.toLowerCase().includes(q)));
+  return rows;
+}
+function closureSubjects(recs) {
+  const m = new Map();
+  for (const r of recs) {
+    const k = r.prog + '|' + r.akey;
+    let g = m.get(k);
+    if (!g) { g = { key: k, prog: r.prog, asig: r.asig, n: 0, lost: 0, zero: 0, inc: 0, sum: 0, cnt: 0 }; m.set(k, g); }
+    g.n++; if (r.lost) g.lost++; if (r.lost && r.zeros > 0) g.zero++; if (r.fin === 'INC') g.inc++;
+    if (r.final != null) { g.sum += r.final; g.cnt++; }
+  }
+  return [...m.values()].map(g => Object.assign(g, { pct: g.n ? g.lost / g.n : NaN, avg: g.cnt ? g.sum / g.cnt : NaN }));
+}
+function closureStats() {
+  const recs = fRecs();
+  const studs = new Set(recs.map(r => r.prog + '|' + r.nkey));
+  const cs = closureStudents();
+  return {
+    recs, insc: recs.length, uniq: studs.size,
+    lost: recs.filter(r => r.lost).length, rep5: recs.filter(r => r.fin === 'REP5').length,
+    apr5: recs.filter(r => r.fin === 'APR5').length, inc: recs.filter(r => r.fin === 'INC').length,
+    zeroLost: recs.filter(r => r.lost && r.zeros > 0).length,
+    studLost: cs.length, stud4: cs.filter(s => s.nLost >= 4).length, stud23: cs.filter(s => s.nLost >= 2 && s.nLost <= 3).length, stud1: cs.filter(s => s.nLost === 1).length
+  };
+}
+function q5Tag(r) {
+  if (r.fin !== 'REP5') return '';
+  if (r.q5ok === false) return 'no aprobó el 5.º momento';
+  if (App.cols.q5) return 'sin registro de 5.º momento';
+  return 'podía presentar 5.º momento';
+}
+function lostListHtml(s) {
+  return `<ul class="lost-list">${s.lostRecs.map(r => `<li>${esc(r.asig)} <span class="nf">${fmtNum(r.final, 2)}</span>${q5Tag(r) ? ` <span class="tag">· ${q5Tag(r)}</span>` : ''}${r.zeros > 0 ? ' <span class="chip zero">0,0</span>' : ''}</li>`).join('')}</ul>`;
+}
+function filterText() {
+  const f = App.filters, parts = [];
+  if (f.prog) parts.push('Programa: ' + f.prog);
+  if (f.sem) parts.push('Semestre: ' + f.sem + '.º');
+  if (f.jor) parts.push('Jornada: ' + jorLabel(f.jor));
+  if (f.asig) { const r = App.recs.find(x => x.akey === f.asig); parts.push('Asignatura: ' + (r ? r.asig : f.asig)); }
+  return parts.length ? parts.join(' · ') : 'Todos los programas, semestres y jornadas';
+}
+function renderCierre() {
+  const S = closureStats();
+  const u = App.ui;
+  const P = App.params;
+  const pend = pendingMoments();
+  let html = `<p class="lead">Informe de cierre${App.period ? ' del periodo ' + esc(App.period) : ''}: estudiantes que reprobaron una o más asignaturas y cuáles. Nota final = promedio de los cuatro momentos (25 % cada uno, art. 52); se aprueba con ${fmtNum(P.pass, 1)}. Se pierde la asignatura si no se alcanza esa nota, aun después del 5.º momento (art. 56).${App.cols.def ? ' El Excel trae la columna DEFINITIVA: se usa esa nota como nota final.' : ''}</p>`;
+  if (pend.length) html += `<div class="check-box warn"><strong>El periodo no parece cerrado:</strong> no hay notas de ${joinY(pend.map(m => esc(m.n)))}. Este informe solo es válido con los cuatro momentos cargados.</div>`;
+  if (S.inc) html += `<div class="check-box warn"><strong>${fmtInt(S.inc)} inscripciones tienen notas incompletas</strong> (falta algún momento) y no se clasifican como aprobadas ni reprobadas. Están en la hoja «Notas incompletas» del Excel exportado.</div>`;
+  if (!App.cols.q5 && !App.cols.def && S.rep5) html += `<div class="check-box warn"><strong>${fmtInt(S.rep5)} asignaturas reprobadas tenían promedio entre ${fmtNum(P.min5, 1)} y ${fmtNum(P.pass, 1)}</strong> y podían presentar el 5.º momento. El Excel no trae la columna QUINTO MOMENTO ni DEFINITIVA, así que se cuentan como reprobadas. Si algún estudiante lo aprobó, agregue esa columna y vuelva a cargar el archivo.</div>`;
+  if (App.warnings.length) html += `<div class="check-box warn">${App.warnings.map(esc).join(' ')}</div>`;
+  const cells = [
+    [fmtInt(S.studLost), `Estudiantes con asignaturas perdidas <em>(${fmtPct(S.uniq ? S.studLost / S.uniq : NaN)} de ${fmtInt(S.uniq)})</em>`, S.studLost ? 'hot' : ''],
+    [fmtInt(S.lost), `Asignaturas perdidas <em>(${fmtPct(S.insc ? S.lost / S.insc : NaN)} de ${fmtInt(S.insc)} inscripciones)</em>`, S.lost ? 'hot' : ''],
+    [fmtInt(S.stud1), 'Estudiantes con 1 asignatura perdida', ''],
+    [fmtInt(S.stud23), 'Estudiantes con 2 o 3 perdidas', ''],
+    [fmtInt(S.stud4), 'Estudiantes con 4 o más perdidas <em>(art. 56 b)</em>', S.stud4 ? 'hot' : '']
+  ];
+  if (App.cols.q5 || S.apr5) cells.push([fmtInt(S.apr5), 'Aprobadas con 5.º momento', '']);
+  cells.push([fmtInt(S.zeroLost), 'Perdidas con alguna nota 0,0', '']);
+  html += `<div class="ledger" style="margin-top:12px">${cells.map(c => `<div class="${c[2]}"><b>${c[0]}</b><span>${c[1]}</span></div>`).join('')}</div>`;
+
+  const all = closureStudents();
+  html += `<h2>Estudiantes con asignaturas perdidas</h2>
+  <div class="toolbar">
+    <div class="seg" role="group" aria-label="Asignaturas perdidas">
+      ${[['', `Todos (${all.length})`], ['1', `1 perdida (${S.stud1})`], ['23', `2 o 3 (${S.stud23})`], ['4', `4 o más (${S.stud4})`]].map(([v, t]) => `<button type="button" data-nl="${v}" aria-pressed="${u.nl === v}">${t}</button>`).join('')}
+    </div>
+    <input type="search" id="qCierre" placeholder="Buscar estudiante o asignatura" value="${esc(u.qc)}" aria-label="Buscar estudiante o asignatura">
+    <button type="button" class="btn primary" data-act="exp-cierre">Descargar Excel (.xlsx)</button>
+    <button type="button" class="btn" data-act="pdf-cierre">Descargar PDF</button>
+  </div>`;
+  const cols = [
+    { k: 'prog', label: 'Programa' },
+    { k: 'name', label: 'Estudiante', sv: s => sname(s), fmt: s => sname(s) },
+    { k: 'sem', label: 'Sem.', num: true, fmt: s => s.sem ? s.sem + '.º' : '—' },
+    { k: 'jor', label: 'Jornada', fmt: s => jorLabel(s.jor) },
+    { k: 'insc', label: 'Inscritas', num: true },
+    { k: 'nApr', label: 'Aprobadas', num: true },
+    { k: 'nLost', label: 'Perdidas', num: true, desc: true },
+    { k: 'lost', label: 'Asignaturas perdidas (nota final)', wrap: true, sv: s => s.nLost, html: lostListHtml },
+    { k: 'impl', label: 'Implicación para la matrícula (si es primera pérdida)', sv: s => s.nLost, html: s => `<div class="impl">${esc(s.impl)}</div>` }
+  ];
+  html += table('t-cierre', cols, closureRows(), { defaultSort: { k: 'nLost', dir: 'desc' }, empty: 'No hay estudiantes con asignaturas perdidas con estos filtros.' });
+  html += `<p class="note">${App.showNames ? 'Está viendo nombres reales: no comparta pantalla ni los archivos descargados con personas no autorizadas.' : 'Los estudiantes aparecen como código. Active «Mostrar nombres de estudiantes» (arriba) para ver los nombres; el Excel y el PDF seguirán esa misma selección.'} El panel no conoce el historial: si alguna asignatura se reprobó por segunda vez, aplica la prueba académica (art. 56 c y 57). Tampoco considera la pérdida por inasistencia (art. 45). Una nota 0,0 debe confirmarse con el docente antes de comunicar el resultado.</p>`;
+
+  const subs = closureSubjects(S.recs).filter(g => g.lost > 0);
+  html += `<h2>Asignaturas con estudiantes que perdieron</h2>` + table('t-cierre-asig', [
+    { k: 'prog', label: 'Programa' },
+    { k: 'asig', label: 'Asignatura' },
+    { k: 'n', label: 'Inscritos', num: true },
+    { k: 'lost', label: 'Perdieron', num: true },
+    { k: 'pct', label: '% pérdida', num: true, fmt: g => fmtPct(g.pct), cls: g => pctCls(g.pct) },
+    { k: 'avg', label: 'Prom. nota final', num: true, fmt: g => fmtNum(g.avg) },
+    { k: 'zero', label: 'Perdidas con 0,0', num: true }
+  ], subs, { defaultSort: { k: 'lost', dir: 'desc' }, empty: 'Ninguna asignatura tiene pérdidas con estos filtros.' });
+  $('#p-cierre').innerHTML = html;
+}
+
+/* PDF: se arma una vista de impresión y se usa «Guardar como PDF» del navegador (nada sale del equipo). */
+function buildPrintCierre() {
+  const S = closureStats();
+  const P = App.params;
+  const rows = closureRows().slice().sort((a, b) => a.prog.localeCompare(b.prog, 'es') || (a.sem || 0) - (b.sem || 0) || sname(a).localeCompare(sname(b), 'es'));
+  const today = new Date().toLocaleDateString('es-CO', { year: 'numeric', month: 'long', day: 'numeric' });
+  const byProg = new Map();
+  for (const r of S.recs) {
+    const g = byProg.get(r.prog) || { insc: 0, lost: 0, studs: new Set(), lostStuds: new Set() };
+    g.insc++; g.studs.add(r.nkey); if (r.lost) { g.lost++; g.lostStuds.add(r.nkey); }
+    byProg.set(r.prog, g);
+  }
+  const progRows = [...byProg.entries()].sort((a, b) => a[0].localeCompare(b[0], 'es')).map(([p, g]) =>
+    `<tr><td>${esc(p)}</td><td class="num">${fmtInt(g.studs.size)}</td><td class="num">${fmtInt(g.lostStuds.size)}</td><td class="num">${fmtPct(g.studs.size ? g.lostStuds.size / g.studs.size : NaN)}</td><td class="num">${fmtInt(g.insc)}</td><td class="num">${fmtInt(g.lost)}</td><td class="num">${fmtPct(g.insc ? g.lost / g.insc : NaN)}</td></tr>`).join('');
+  const studRows = rows.map((s, i) => `<tr><td class="num">${i + 1}</td><td>${esc(s.prog)}</td><td>${esc(sname(s))}</td><td class="num">${s.sem ? s.sem + '.º' : '—'}</td><td>${esc(jorLabel(s.jor))}</td><td class="num">${s.insc}</td><td class="num">${s.nLost}</td><td>${lostListHtml(s)}</td><td>${esc(s.impl)}</td></tr>`).join('');
+  const subs = closureSubjects(S.recs).filter(g => g.lost > 0).sort((a, b) => b.lost - a.lost || a.asig.localeCompare(b.asig, 'es'));
+  const subRows = subs.map(g => `<tr><td>${esc(g.prog)}</td><td>${esc(g.asig)}</td><td class="num">${g.n}</td><td class="num">${g.lost}</td><td class="num">${fmtPct(g.pct)}</td><td class="num">${fmtNum(g.avg)}</td></tr>`).join('');
+  const segTxt = { '': '', '1': ' · Solo estudiantes con 1 asignatura perdida', '23': ' · Solo estudiantes con 2 o 3 perdidas', '4': ' · Solo estudiantes con 4 o más perdidas' }[App.ui.nl] + (App.ui.qc.trim() ? ` · Búsqueda: «${esc(App.ui.qc.trim())}»` : '');
+  const warn = [];
+  if (pendingMoments().length) warn.push(`Faltan notas de ${joinY(pendingMoments().map(m => m.n))}: el periodo no está cerrado.`);
+  if (S.inc) warn.push(`${fmtInt(S.inc)} inscripciones con notas incompletas no se clasificaron.`);
+  if (!App.cols.q5 && !App.cols.def && S.rep5) warn.push(`${fmtInt(S.rep5)} asignaturas reprobadas tenían promedio entre ${fmtNum(P.min5, 1)} y ${fmtNum(P.pass, 1)} y el archivo no registra el 5.º momento.`);
+  $('#printArea').innerHTML = `
+  <h1>Informe de mortalidad académica: estudiantes con asignaturas perdidas</h1>
+  <p class="pmeta">Fundación de Educación Superior Alberto Merani · Coordinación de programa${App.period ? ' · Periodo ' + esc(App.period) : ''} · Generado el ${esc(today)}<br>
+  Alcance: ${esc(filterText())}${segTxt}. Archivo fuente: ${esc(App.fileName)}.</p>
+  <p class="pmeta">Criterio: nota final = promedio de los cuatro momentos evaluativos (25 % cada uno, Reglamento Estudiantil art. 52); se aprueba con ${fmtNum(P.pass, 1)}. Se considera pérdida cuando no se alcanza esa nota, aun después del 5.º momento (art. 56). No incluye pérdidas por inasistencia (art. 45).${App.cols.def ? ' Se usó la nota DEFINITIVA registrada en el archivo.' : ''}</p>
+  ${warn.length ? `<p class="pmeta"><b>Advertencias:</b> ${warn.map(esc).join(' ')}</p>` : ''}
+  <h2>1. Resumen por programa</h2>
+  <table><thead><tr><th>Programa</th><th>Estudiantes</th><th>Con pérdidas</th><th>% estudiantes</th><th>Inscripciones</th><th>Perdidas</th><th>% inscripciones</th></tr></thead><tbody>${progRows}</tbody></table>
+  <p class="pmeta" style="margin-top:6pt">Estudiantes con 1 asignatura perdida: ${fmtInt(S.stud1)} · con 2 o 3: ${fmtInt(S.stud23)} · con 4 o más: ${fmtInt(S.stud4)}.</p>
+  <h2>2. Estudiantes con asignaturas perdidas (${fmtInt(rows.length)})</h2>
+  <table class="tstud"><thead><tr><th>#</th><th>Programa</th><th>Estudiante</th><th>Sem.</th><th>Jornada</th><th>Inscritas</th><th>Perdidas</th><th>Asignaturas perdidas (nota final)</th><th>Implicación para la matrícula (si es primera pérdida)</th></tr></thead><tbody>${studRows || '<tr><td colspan="9">Sin registros.</td></tr>'}</tbody></table>
+  <h2>3. Asignaturas con pérdidas</h2>
+  <table><thead><tr><th>Programa</th><th>Asignatura</th><th>Inscritos</th><th>Perdieron</th><th>% pérdida</th><th>Prom. nota final</th></tr></thead><tbody>${subRows || '<tr><td colspan="6">Sin registros.</td></tr>'}</tbody></table>
+  <p class="pnote">Documento con datos personales (Ley 1581 de 2012 y Política de Tratamiento de Datos Personales de la Fundación). Uso exclusivo de las dependencias autorizadas. Las notas 0,0 deben confirmarse con el docente antes de comunicar resultados. El informe no conoce el historial del estudiante: si una asignatura se reprobó por segunda vez, aplica la situación de prueba académica (arts. 56 c y 57).</p>
+  <div class="sign"><div>Elaboró: Coordinación de programa</div><div>Revisó / Aprobó:</div></div>`;
+}
+function printCierre() {
+  buildPrintCierre();
+  const prevTitle = document.title;
+  document.title = `informe_cierre_asignaturas_perdidas_${stamp()}`;
+  document.body.classList.add('print-cierre');
+  const done = () => { document.body.classList.remove('print-cierre'); document.title = prevTitle; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  window.print();
+  setTimeout(() => { if (!window.matchMedia('print').matches) done(); }, 1500);
+}
+
 /* ---------- Pestaña: Grupos críticos ---------- */
 function groupsFiltered() {
   let gs = buildGroups(fRecs(), App.params, App.moments);
@@ -904,6 +1179,9 @@ function renderGuia() {
     <li>Revise <b>Resumen</b> para el panorama, <b>Grupos críticos</b> para decidir refuerzos, <b>Alertas por estudiante</b> para el acompañamiento de Bienestar y <b>Notas 0,0</b> para depurar los datos.</li>
     <li>Con <b>Exportar a Excel</b> obtiene listas con columnas vacías para registrar el seguimiento. El panel no guarda nada: el seguimiento se registra en el Excel.</li>
   </ol>
+  <h3>Informe de cierre: asignaturas perdidas</h3>
+  <p>Con los cuatro momentos cargados, la pestaña <b>Cierre: asignaturas perdidas</b> calcula la nota final de cada asignatura (promedio de los cuatro momentos, art. 52) y lista a los estudiantes que no alcanzaron la nota aprobatoria, con las asignaturas perdidas y su nota final. Se descarga en Excel (con hojas de resumen, estudiantes, detalle y asignaturas) o en PDF. Para el PDF, el navegador abre el cuadro de impresión: elija «Guardar como PDF».</p>
+  <p>Si el Excel trae la columna <b>QUINTO MOMENTO</b>, una nota igual o mayor a la aprobatoria, o el texto «Aprobó» o «Sí», cuenta como asignatura aprobada con 5.º momento (solo cuando el promedio alcanzaba el mínimo para presentarlo). Si trae la columna <b>DEFINITIVA</b> (o NOTA FINAL), el panel usa esa nota tal cual.</p>
   <h3>Cómo se clasifica cada inscripción</h3>
   <dl>
     <dt>Sí, puede aprobar</dt><dd>Si obtiene la nota máxima (5,0) en los momentos pendientes, su promedio llega a la nota aprobatoria o más.</dd>
@@ -924,7 +1202,7 @@ function renderGuia() {
   <h3>Uso responsable de la información</h3>
   <p>Los nombres y las calificaciones son datos personales. Por defecto el panel muestra códigos en lugar de nombres de estudiantes y docentes. Muestre nombres solo a personal autorizado, no comparta pantalla con terceros y no deje archivos exportados en equipos compartidos. Las alertas son una señal de apoyo, no una decisión académica ni disciplinaria.</p>
   <h3>Formato del archivo</h3>
-  <p>El panel busca en cada hoja una fila de encabezados con NOMBRES y ASIGNATURA, y lee las columnas BÁSICO, INTERMEDIO, APROPIACIÓN, AVANZA, SEMESTRE, JORNADA, GRUPO (opcional) y DOCENTE. Ignora filas de encabezado repetidas y filas vacías. Si existe la hoja «Informe…», toma de ahí la nota aprobatoria y verifica que los totales coincidan.</p>
+  <p>El panel busca en cada hoja una fila de encabezados con NOMBRES y ASIGNATURA, y lee las columnas BÁSICO, INTERMEDIO, APROPIACIÓN, AVANZA, SEMESTRE, JORNADA, GRUPO (opcional), DOCENTE y, para el cierre, QUINTO MOMENTO y DEFINITIVA (opcionales). Ignora filas de encabezado repetidas y filas vacías. Si existe la hoja «Informe…», toma de ahí la nota aprobatoria y verifica que los totales coincidan.</p>
   </div>`;
 }
 
@@ -953,7 +1231,64 @@ function buildExportCeros() {
   const rows = zeroRows().slice().sort((a, b) => dname(a).localeCompare(dname(b), 'es') || a.asig.localeCompare(b.asig, 'es'));
   return [head].concat(rows.map(r => [r.prog, dname(r), r.asig, r.sem || '', jorLabel(r.jor), grpLabel(r.grp), rname(r), r.b == null ? '' : r.b, r.i == null ? '' : r.i, r.a == null ? '' : r.a, r.f == null ? '' : r.f, 'Pendiente', '', '']));
 }
+function exportBook(filename, sheets) {
+  const wb = XLSX.utils.book_new();
+  for (const sh of sheets) {
+    const ws = XLSX.utils.aoa_to_sheet(sh.aoa);
+    ws['!cols'] = sh.widths.map(w => ({ wch: w }));
+    if (sh.aoa.length > 1) ws['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: sh.headRow || 0, c: 0 }, e: { r: sh.aoa.length - 1, c: sh.aoa[sh.headRow || 0].length - 1 } }) };
+    XLSX.utils.book_append_sheet(wb, ws, sh.name);
+  }
+  XLSX.writeFile(wb, filename);
+}
+const n2 = x => (x == null || !isFinite(x)) ? '' : Math.round(x * 100) / 100;
+function buildExportCierre() {
+  const S = closureStats();
+  const P = App.params;
+  const studs = closureRows().slice().sort((a, b) => a.prog.localeCompare(b.prog, 'es') || (a.sem || 0) - (b.sem || 0) || sname(a).localeCompare(sname(b), 'es'));
+  const resumen = [
+    ['Informe de mortalidad académica: estudiantes con asignaturas perdidas'],
+    ['Periodo', App.period || ''],
+    ['Alcance', filterText()],
+    ['Archivo fuente', App.fileName],
+    ['Fecha de generación', new Date().toLocaleDateString('es-CO')],
+    ['Criterio', `Nota final = promedio de los 4 momentos (25 % c/u, art. 52). Aprueba con ${P.pass}. Pérdida si no alcanza esa nota, aun con 5.º momento (art. 56). No incluye inasistencia (art. 45).`],
+    [],
+    ['Indicador', 'Valor'],
+    ['Estudiantes (únicos)', S.uniq],
+    ['Estudiantes con asignaturas perdidas', S.studLost],
+    ['% de estudiantes con pérdidas', S.uniq ? Math.round(S.studLost / S.uniq * 1000) / 10 : ''],
+    ['Inscripciones (estudiante × asignatura)', S.insc],
+    ['Asignaturas perdidas', S.lost],
+    ['% de inscripciones perdidas', S.insc ? Math.round(S.lost / S.insc * 1000) / 10 : ''],
+    ['Estudiantes con 1 perdida', S.stud1],
+    ['Estudiantes con 2 o 3 perdidas', S.stud23],
+    ['Estudiantes con 4 o más perdidas (art. 56 b)', S.stud4],
+    ['Aprobadas con 5.º momento', S.apr5],
+    ['Perdidas con promedio entre ' + P.min5 + ' y ' + P.pass + ' (podían presentar 5.º momento)', S.rep5],
+    ['Perdidas con alguna nota 0,0 (verificar con el docente)', S.zeroLost],
+    ['Inscripciones con notas incompletas (sin clasificar)', S.inc]
+  ];
+  const est = [['Programa', 'Estudiante', 'Semestre', 'Jornada', 'Asignaturas inscritas', 'Aprobadas', 'Perdidas', 'Asignaturas perdidas (nota final)', 'Perdidas con nota 0,0', 'Implicación para la matrícula (si es primera pérdida)', 'Observaciones']]
+    .concat(studs.map(s => [s.prog, sname(s), s.sem || '', jorLabel(s.jor), s.insc, s.nApr, s.nLost,
+      s.lostRecs.map(r => `${r.asig} (${fmtNum(r.final, 2)}${q5Tag(r) ? '; ' + q5Tag(r) : ''})`).join('; '), s.nZeroLost, s.impl, '']));
+  const det = [['Programa', 'Estudiante', 'Semestre est.', 'Jornada', 'Asignatura', 'Semestre asig.', 'Grupo', 'Docente', 'Básico', 'Intermedio', 'Apropiación', 'Avanza', 'Promedio 4 momentos', '5.º momento', 'Nota final', 'Resultado', 'Tiene nota 0,0']];
+  for (const s of studs) for (const r of s.lostRecs) det.push([s.prog, sname(s), s.sem || '', jorLabel(s.jor), r.asig, r.sem || '', grpLabel(r.grp), dname(r), n2(r.b), n2(r.i), n2(r.a), n2(r.f), n2(r.avg4), r.q5 == null ? '' : r.q5, n2(r.final), q5Tag(r) ? 'Reprobada (' + q5Tag(r) + ')' : FIN_LABEL[r.fin], r.zeros > 0 ? 'Sí' : 'No']);
+  const asig = [['Programa', 'Asignatura', 'Inscritos', 'Perdieron', '% pérdida', 'Promedio nota final', 'Perdidas con 0,0', 'Notas incompletas']]
+    .concat(closureSubjects(S.recs).sort((a, b) => b.lost - a.lost || a.asig.localeCompare(b.asig, 'es')).map(g => [g.prog, g.asig, g.n, g.lost, isFinite(g.pct) ? Math.round(g.pct * 1000) / 10 : '', n2(g.avg), g.zero, g.inc]));
+  const sheets = [
+    { name: 'Resumen', aoa: resumen, widths: [58, 90], headRow: 7 },
+    { name: 'Estudiantes', aoa: est, widths: [12, 34, 9, 11, 10, 10, 9, 80, 10, 60, 30] },
+    { name: 'Detalle perdidas', aoa: det, widths: [12, 34, 9, 11, 40, 9, 8, 30, 8, 10, 11, 8, 11, 10, 9, 34, 10] },
+    { name: 'Por asignatura', aoa: asig, widths: [12, 44, 10, 10, 10, 12, 12, 12] }
+  ];
+  const inc = S.recs.filter(r => r.fin === 'INC');
+  if (inc.length) sheets.push({ name: 'Notas incompletas', aoa: [['Programa', 'Estudiante', 'Asignatura', 'Semestre', 'Jornada', 'Grupo', 'Docente', 'Básico', 'Intermedio', 'Apropiación', 'Avanza', 'Momentos sin nota']]
+    .concat(inc.map(r => [r.prog, rname(r), r.asig, r.sem || '', jorLabel(r.jor), grpLabel(r.grp), dname(r), n2(r.b), n2(r.i), n2(r.a), n2(r.f), r.missing.join(', ')])), widths: [12, 34, 40, 9, 11, 8, 30, 8, 10, 11, 8, 30] });
+  return sheets;
+}
 function doExport(kind) {
+  if (kind === 'cierre') exportBook(`informe_cierre_asignaturas_perdidas_${stamp()}.xlsx`, buildExportCierre());
   if (kind === 'alertas') exportAoa(`alertas_por_estudiante_${stamp()}.xlsx`, 'Alertas', buildExportAlertas(), [12, 34, 9, 11, 11, 11, 12, 10, 10, 10, 11, 60, 22, 14, 30, 12]);
   if (kind === 'grupos') exportAoa(`plan_de_refuerzo_${stamp()}.xlsx`, 'Plan de refuerzo', buildExportGrupos(), [12, 40, 30, 9, 11, 8, 11, 11, 10, 11, 10, 10, 12, 10, 52, 22, 14, 30, 12]);
   if (kind === 'ceros') exportAoa(`verificacion_notas_0_0_${stamp()}.xlsx`, 'Notas 0,0', buildExportCeros(), [12, 30, 40, 9, 11, 8, 34, 8, 10, 11, 8, 18, 18, 30]);
@@ -966,7 +1301,7 @@ function renderHeader() {
 function renderAll() {
   recompute();
   renderHeader();
-  renderResumen(); renderGrupos(); renderAlertas(); renderCeros(); renderGuia();
+  renderResumen(); renderCierre(); renderGrupos(); renderAlertas(); renderCeros(); renderGuia();
   showTab(App.tab, true);
 }
 function showTab(t, keep) {
@@ -977,7 +1312,7 @@ function showTab(t, keep) {
 }
 function rerenderTab() {
   const t = App.tab;
-  ({ resumen: renderResumen, grupos: renderGrupos, alertas: renderAlertas, ceros: renderCeros, guia: renderGuia })[t]();
+  ({ resumen: renderResumen, cierre: renderCierre, grupos: renderGrupos, alertas: renderAlertas, ceros: renderCeros, guia: renderGuia })[t]();
 }
 
 /* ---------- Eventos ---------- */
@@ -1036,7 +1371,10 @@ function initEvents() {
     if (p) { App.ui.prio = p.dataset.prio; renderGrupos(); return; }
     const l = e.target.closest('button[data-level]');
     if (l) { App.ui.level = l.dataset.level; renderAlertas(); return; }
+    const nl = e.target.closest('button[data-nl]');
+    if (nl) { App.ui.nl = nl.dataset.nl; renderCierre(); return; }
     const a = e.target.closest('[data-act]');
+    if (a && a.dataset.act === 'pdf-cierre') { printCierre(); return; }
     if (a && a.dataset.act.startsWith('exp-')) doExport(a.dataset.act.slice(4));
   });
   const live = (id, key, fn) => document.addEventListener('input', e => {
@@ -1044,10 +1382,10 @@ function initEvents() {
     App.ui[key] = e.target.value; const pos = e.target.selectionStart; fn();
     const el = $('#' + id); if (el) { el.focus(); try { el.setSelectionRange(pos, pos); } catch (_) { /* noop */ } }
   });
-  live('qGrupos', 'q', renderGrupos); live('qAlertas', 'qa', renderAlertas); live('qCeros', 'qv', renderCeros);
+  live('qGrupos', 'q', renderGrupos); live('qAlertas', 'qa', renderAlertas); live('qCeros', 'qv', renderCeros); live('qCierre', 'qc', renderCierre);
 }
 initEvents(); /* el script va al final del body: los elementos ya existen */
-if (typeof window !== 'undefined') window.__panel = { App, loadBuffer, renderAll, showTab, doExport, buildExportAlertas, buildExportGrupos, buildExportCeros };
+if (typeof window !== 'undefined') window.__panel = { App, loadBuffer, renderAll, showTab, doExport, buildExportAlertas, buildExportGrupos, buildExportCeros, buildExportCierre, buildPrintCierre };
 
 </script>
 </body>
