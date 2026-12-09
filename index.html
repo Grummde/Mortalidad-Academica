@@ -314,6 +314,8 @@ const DEFAULTS = { pass: 4, min5: 3.5, max: 5, alertNA: 1, alertHigh: 3, alertMi
 const stripAcc = s => String(s == null ? '' : s).normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 const normHead = s => stripAcc(s).toUpperCase().replace(/\s+/g, ' ').trim();
 const normKey = s => stripAcc(s).toLowerCase().replace(/\s+/g, ' ').trim();
+/* Columna «Status cuarto momento» (Aprobó / Reprobó el momento Avanza). */
+const ST4_RE = /^(STATUS|ESTADO)\b.*(CUARTO|4)/;
 const SMALL = new Set(['de', 'del', 'la', 'las', 'los', 'y', 'e', 'el']);
 function titleCase(s) {
   return String(s == null ? '' : s).trim().replace(/\s+/g, ' ').toLowerCase().split(' ')
@@ -367,8 +369,10 @@ function parseWorkbook(XLSX, wb) {
       const map = { 'NOMBRES': 'name', 'BASICO': 'b', 'INTERMEDIO': 'i', 'APROPIACION': 'a', 'AVANZA': 'f',
         'SEMESTRE': 'sem', 'JORNADA': 'jor', 'GRUPO': 'grp', 'DOCENTE': 'doc', 'ASIGNATURA': 'asig', 'PUEDE APROBAR?': 'pa' };
       const key = map[h] || (h.indexOf('PUEDE APROBAR') >= 0 ? 'pa'
+        : ST4_RE.test(h) ? 'st4'
         : /QUINTO|^5\W{0,3}(O\W{0,2})?MOMENTO/.test(h) ? 'q5'
-        : /DEFINITIVA|NOTA FINAL/.test(h) ? 'def' : null);
+        : /DEFINITIVA/.test(h) ? 'def'
+        : /NOTA FINAL/.test(h) ? 'nf' : null);
       if (key && col[key] == null) col[key] = idx;
     });
     for (const need of ['name', 'asig', 'b', 'i']) {
@@ -394,7 +398,9 @@ function parseWorkbook(XLSX, wb) {
         asig: String(asigRaw).trim().replace(/\s+/g, ' '), akey: normKey(asigRaw),
         pa: col.pa != null ? row[col.pa] : null,
         q5: col.q5 != null ? row[col.q5] : null,
-        def: col.def != null ? parseNote(row[col.def]) : null
+        def: col.def != null ? parseNote(row[col.def]) : null,
+        nf: col.nf != null ? parseNote(row[col.nf]) : null,
+        st4: col.st4 != null && row[col.st4] != null && String(row[col.st4]).trim() !== '' ? String(row[col.st4]).trim() : null
       };
       rec.dkey = normKey(rec.doc);
       recs.push(rec);
@@ -434,7 +440,9 @@ function parseWorkbook(XLSX, wb) {
     informe = { params, total };
   }
   const cols = { q5: dataSheets.some(sh => sh.rows[sh.hi].some(h => /QUINTO|^5\W{0,3}(O\W{0,2})?MOMENTO/.test(normHead(h)))),
-    def: dataSheets.some(sh => sh.rows[sh.hi].some(h => /DEFINITIVA|NOTA FINAL/.test(normHead(h)))) };
+    def: dataSheets.some(sh => sh.rows[sh.hi].some(h => /DEFINITIVA/.test(normHead(h)))),
+    nf: dataSheets.some(sh => sh.rows[sh.hi].some(h => /NOTA FINAL/.test(normHead(h)))),
+    st4: dataSheets.some(sh => sh.rows[sh.hi].some(h => ST4_RE.test(normHead(h)))) };
   return { recs, warnings, period, informe, cols };
 }
 
@@ -549,7 +557,9 @@ function suggestedAction(g, pendingName) {
 
 /* ---------------- Cierre del periodo (Reglamento Estudiantil, arts. 49, 52 y 56) ----------------
    Nota final = promedio de los cuatro momentos (25 % cada uno). Aprueba con la nota aprobatoria (4,0).
-   Si el Excel trae la columna DEFINITIVA (o NOTA FINAL), se usa esa nota.
+   Si el Excel trae la columna DEFINITIVA, se usa esa nota tal cual (ya incluye el 5.º momento).
+   Si trae NOTA FINAL (promedio de los cuatro momentos calculado en el Excel), se usa como promedio:
+   entre el mínimo del 5.º y la aprobatoria la asignatura aún puede recuperarse con el 5.º momento.
    Si trae QUINTO MOMENTO: una nota igual o mayor a la aprobatoria, o el texto «Aprobó»/«Sí», cuenta como
    aprobada con 5.º momento (nota final = nota aprobatoria), solo si el promedio alcanzaba el mínimo del 5.º. */
 function q5Approved(v, P) {
@@ -569,11 +579,11 @@ function closeRecord(r, P) {
   if (r.def != null) {
     r.final = r.def; r.src = 'Definitiva del Excel';
     r.fin = r.def + eps >= P.pass ? 'APR' : 'REP';
-  } else if (r.missing.length) {
+  } else if (r.missing.length && r.nf == null) {
     r.final = null; r.src = ''; r.fin = 'INC';
   } else {
-    const avg = (r.b + r.i + r.a + r.f) / 4;
-    r.final = avg; r.src = 'Promedio de los 4 momentos';
+    const avg = r.nf != null ? r.nf : (r.b + r.i + r.a + r.f) / 4;
+    r.final = avg; r.src = r.nf != null ? 'Nota final del Excel' : 'Promedio de los 4 momentos';
     if (avg + eps >= P.pass) r.fin = 'APR';
     else if (avg + eps >= P.min5 && r.q5ok === true) { r.fin = 'APR5'; r.final = P.pass; r.src = 'Aprobada con 5.º momento'; }
     else if (avg + eps >= P.min5) r.fin = 'REP5';
@@ -810,7 +820,7 @@ function renderResumen() {
   const alta = vs.filter(s => s.level === 'Alta').length;
   const lm = lastMoment();
   const pend = pendingMoments();
-  let html = `<p class="lead">Corte ${App.moments.length} de 4 momentos evaluativos${App.period ? ' · periodo ' + esc(App.period) : ''}. Notas cargadas: ${joinY(App.moments.map(m => esc(m.n)))}.${pend.length ? ' Pendientes: ' + joinY(pend.map(m => esc(m.n))) + '.' : ''} Las cifras son parciales hasta cerrar todos los momentos.</p>`;
+  let html = `<p class="lead">Corte ${App.moments.length} de 4 momentos evaluativos${App.period ? ' · periodo ' + esc(App.period) : ''}. Notas cargadas: ${joinY(App.moments.map(m => esc(m.n)))}.${pend.length ? ' Pendientes: ' + joinY(pend.map(m => esc(m.n))) + '.' : ''} ${pend.length ? 'Las cifras son parciales hasta cerrar todos los momentos.' : 'Periodo cerrado: «Solo con 5.º momento» y «No alcanza» ya no son proyecciones, sino el resultado del promedio final. Vea la pestaña «Cierre: asignaturas perdidas».'}</p>`;
 
   /* Cuadre con el Informe */
   const inf = App.informe && App.informe.total;
@@ -822,8 +832,10 @@ function renderResumen() {
     const bad = pairs.filter(p => p[1] !== p[2]);
     html += bad.length === 0
       ? `<div class="check-box ok"><strong>Cuadra con el Informe del Excel.</strong> ${pairs.length} de ${pairs.length} totales institucionales coinciden.</div>`
-      : `<div class="check-box warn"><strong>Revise estas diferencias con el Informe del Excel:</strong> ${bad.map(p => `${esc(p[0])}: panel ${fmtInt(p[1])} / Informe ${fmtInt(p[2])}`).join('; ')}.</div>`;
+      : `<div class="check-box warn"><strong>Revise estas diferencias con el Informe del Excel:</strong> ${bad.map(p => `${esc(p[0])}: panel ${fmtInt(p[1])} / Informe ${fmtInt(p[2])}`).join('; ')}.${
+        bad.some(p => p[2] === 0 && p[1] > 0) ? ' Si el Informe muestra 0, lo más probable es que las notas de las hojas estén guardadas como texto (por ejemplo, «4.6»): las fórmulas CONTAR.SI.CONJUNTO del Excel no las cuentan, pero el panel sí las lee. Convierta esas columnas a número para que el Informe cuadre.' : ''}</div>`;
   }
+  html += excelChecksHtml(recs);
   if (App.warnings.length) html += `<div class="check-box warn">${App.warnings.map(esc).join(' ')}</div>`;
   if (App.excludeZeros) html += `<div class="scn"><strong>Escenario activo:</strong> las ${fmtInt(S.ver)} inscripciones con nota 0,0 no se cuentan como riesgo mientras se verifican con los docentes. Las cifras de riesgo bajan por esa razón; las de «pierden» no cambian.</div>`;
 
@@ -854,7 +866,7 @@ function renderResumen() {
   }</div>`;
 
   const byProg = summaryRows(recs, r => r.prog, r => ({ prog: r.prog }));
-  const ch3 = `<div class="chart"><h3>Clasificación de las inscripciones</h3><p class="note">Qué puede pasar si el estudiante saca 5,0 en lo pendiente.</p>${
+  const ch3 = `<div class="chart"><h3>Clasificación de las inscripciones</h3><p class="note">${pend.length ? 'Qué puede pasar si el estudiante saca 5,0 en lo pendiente.' : 'Resultado con el promedio final de los cuatro momentos.'}</p>${
     byProg.map(r => bar(r.prog, fmtInt(r.n) + ' inscripciones', [{ v: r.si / r.n, c: C.green, t: 'Sí, puede aprobar: ' + r.si }, { v: r.s5 / r.n, c: C.amber, t: 'Solo con 5.º: ' + r.s5 }, { v: r.na / r.n, c: C.red, t: 'No alcanza: ' + r.na }, { v: r.ver / r.n, c: C.grey, t: 'Por verificar: ' + r.ver }], 1, fmtPct(r.si / r.n, 0))).join('') || '<div class="empty">Sin datos</div>'
   }${legend([[C.green, 'Sí, puede aprobar'], [C.amber, 'Solo con 5.º momento'], [C.red, 'No alcanza']].concat(App.excludeZeros ? [[C.grey, 'Por verificar (0,0)']] : []))}</div>`;
 
@@ -933,6 +945,48 @@ function q5Tag(r) {
   if (App.cols.q5) return 'sin registro de 5.º momento';
   return 'podía presentar 5.º momento';
 }
+/* «Status cuarto momento» del Excel: true = Aprobó, false = Reprobó, null = sin dato. */
+function st4Pass(v) {
+  if (v == null) return null;
+  const t = normHead(v);
+  if (/REPROB|NO APROB|PERDI|^NO\b/.test(t)) return false;
+  if (/APROB|^SI\b/.test(t)) return true;
+  return null;
+}
+/* Contraste del Excel con el cálculo del panel: estado del 4.º momento y nota final. */
+function excelChecks(recs, P) {
+  const eps = 1e-9;
+  const o = { st4N: 0, st4Rep: 0, st4Bad: 0, nfN: 0, nfBad: 0 };
+  for (const r of recs) {
+    const sp = st4Pass(r.st4);
+    if (sp != null && r.f != null) {
+      o.st4N++; if (!sp) o.st4Rep++;
+      if (sp !== (r.f + eps >= P.pass)) o.st4Bad++;
+    }
+    if (r.nf != null && MOM.every(m => r[m.k] != null)) {
+      o.nfN++;
+      if (Math.abs(r.nf - (r.b + r.i + r.a + r.f) / 4) > 0.005) o.nfBad++;
+    }
+  }
+  return o;
+}
+function excelChecksHtml(recs) {
+  if (!App.cols.st4 && !App.cols.nf) return '';
+  const X = excelChecks(recs, App.params);
+  const parts = [], bad = [];
+  if (App.cols.st4 && X.st4N) {
+    if (X.st4Bad) bad.push(`${fmtInt(X.st4Bad)} de ${fmtInt(X.st4N)} filas de «Status cuarto momento» no coinciden con la nota de Avanza frente a ${fmtNum(App.params.pass, 1)}`);
+    else parts.push(`«Status cuarto momento»: ${fmtInt(X.st4Rep)} de ${fmtInt(X.st4N)} inscripciones reprobaron Avanza; coincide con las notas`);
+  }
+  if (App.cols.nf && X.nfN) {
+    if (X.nfBad) bad.push(`${fmtInt(X.nfBad)} de ${fmtInt(X.nfN)} valores de «Nota final» difieren del promedio de los cuatro momentos (el panel usa la del Excel)`);
+    else parts.push(`«Nota final» coincide con el promedio de los cuatro momentos en ${fmtInt(X.nfN)} inscripciones`);
+  }
+  let h = '';
+  if (parts.length) h += `<div class="check-box ok"><strong>Columnas de cierre del Excel verificadas.</strong> ${parts.join('. ')}.</div>`;
+  if (bad.length) h += `<div class="check-box warn"><strong>Revise el Excel:</strong> ${bad.join('. ')}.</div>`;
+  return h;
+}
 function lostListHtml(s) {
   return `<ul class="lost-list">${s.lostRecs.map(r => `<li>${esc(r.asig)} <span class="nf">${fmtNum(r.final, 2)}</span>${q5Tag(r) ? ` <span class="tag">· ${q5Tag(r)}</span>` : ''}${r.zeros > 0 ? ' <span class="chip zero">0,0</span>' : ''}</li>`).join('')}</ul>`;
 }
@@ -949,7 +1003,8 @@ function renderCierre() {
   const u = App.ui;
   const P = App.params;
   const pend = pendingMoments();
-  let html = `<p class="lead">Informe de cierre${App.period ? ' del periodo ' + esc(App.period) : ''}: estudiantes que reprobaron una o más asignaturas y cuáles. Nota final = promedio de los cuatro momentos (25 % cada uno, art. 52); se aprueba con ${fmtNum(P.pass, 1)}. Se pierde la asignatura si no se alcanza esa nota, aun después del 5.º momento (art. 56).${App.cols.def ? ' El Excel trae la columna DEFINITIVA: se usa esa nota como nota final.' : ''}</p>`;
+  let html = `<p class="lead">Informe de cierre${App.period ? ' del periodo ' + esc(App.period) : ''}: estudiantes que reprobaron una o más asignaturas y cuáles. Nota final = promedio de los cuatro momentos (25 % cada uno, art. 52); se aprueba con ${fmtNum(P.pass, 1)}. Se pierde la asignatura si no se alcanza esa nota, aun después del 5.º momento (art. 56).${App.cols.def ? ' El Excel trae la columna DEFINITIVA: se usa esa nota como nota final.' : App.cols.nf ? ' El Excel trae la columna NOTA FINAL: se usa como promedio de los cuatro momentos.' : ''}</p>`;
+  html += excelChecksHtml(S.recs);
   if (pend.length) html += `<div class="check-box warn"><strong>El periodo no parece cerrado:</strong> no hay notas de ${joinY(pend.map(m => esc(m.n)))}. Este informe solo es válido con los cuatro momentos cargados.</div>`;
   if (S.inc) html += `<div class="check-box warn"><strong>${fmtInt(S.inc)} inscripciones tienen notas incompletas</strong> (falta algún momento) y no se clasifican como aprobadas ni reprobadas. Están en la hoja «Notas incompletas» del Excel exportado.</div>`;
   if (!App.cols.q5 && !App.cols.def && S.rep5) html += `<div class="check-box warn"><strong>${fmtInt(S.rep5)} asignaturas reprobadas tenían promedio entre ${fmtNum(P.min5, 1)} y ${fmtNum(P.pass, 1)}</strong> y podían presentar el 5.º momento. El Excel no trae la columna QUINTO MOMENTO ni DEFINITIVA, así que se cuentan como reprobadas. Si algún estudiante lo aprobó, agregue esa columna y vuelva a cargar el archivo.</div>`;
@@ -962,6 +1017,7 @@ function renderCierre() {
     [fmtInt(S.stud4), 'Estudiantes con 4 o más perdidas <em>(art. 56 b)</em>', S.stud4 ? 'hot' : '']
   ];
   if (App.cols.q5 || S.apr5) cells.push([fmtInt(S.apr5), 'Aprobadas con 5.º momento', '']);
+  if (App.cols.st4) { const X = excelChecks(S.recs, P); cells.push([fmtInt(X.st4Rep), `Reprobaron el 4.º momento (Avanza) <em>según «Status cuarto momento»</em>`, '']); }
   cells.push([fmtInt(S.zeroLost), 'Perdidas con alguna nota 0,0', '']);
   html += `<div class="ledger" style="margin-top:12px">${cells.map(c => `<div class="${c[2]}"><b>${c[0]}</b><span>${c[1]}</span></div>`).join('')}</div>`;
 
@@ -1218,7 +1274,7 @@ function renderGuia() {
   <h3>Uso responsable de la información</h3>
   <p>Los nombres y las calificaciones son datos personales. Por defecto el panel muestra códigos en lugar de nombres de estudiantes y docentes. Muestre nombres solo a personal autorizado, no comparta pantalla con terceros y no deje archivos exportados en equipos compartidos. Las alertas son una señal de apoyo, no una decisión académica ni disciplinaria.</p>
   <h3>Formato del archivo</h3>
-  <p>El panel busca en cada hoja una fila de encabezados con NOMBRES y ASIGNATURA, y lee las columnas BÁSICO, INTERMEDIO, APROPIACIÓN, AVANZA, SEMESTRE, JORNADA, GRUPO (opcional), DOCENTE y, para el cierre, QUINTO MOMENTO y DEFINITIVA (opcionales). Ignora filas de encabezado repetidas y filas vacías. Si existe la hoja «Informe…», toma de ahí la nota aprobatoria y verifica que los totales coincidan.</p>
+  <p>El panel busca en cada hoja una fila de encabezados con NOMBRES y ASIGNATURA, y lee las columnas BÁSICO, INTERMEDIO, APROPIACIÓN, AVANZA, SEMESTRE, JORNADA, GRUPO (opcional), DOCENTE y, para el cierre, NOTA FINAL, STATUS CUARTO MOMENTO, QUINTO MOMENTO y DEFINITIVA (opcionales). NOTA FINAL se toma como el promedio de los cuatro momentos y STATUS CUARTO MOMENTO (Aprobó/Reprobó) se contrasta con la nota de Avanza. Ignora filas de encabezado repetidas y filas vacías. Si existe la hoja «Informe…», toma de ahí la nota aprobatoria y verifica que los totales coincidan.</p>
   </div>`;
 }
 
@@ -1288,14 +1344,14 @@ function buildExportCierre() {
   const est = [['Programa', 'Estudiante', 'Semestre', 'Jornada', 'Asignaturas inscritas', 'Aprobadas', 'Perdidas', 'Asignaturas perdidas (nota final)', 'Perdidas con nota 0,0', 'Implicación para la matrícula (si es primera pérdida)', 'Observaciones']]
     .concat(studs.map(s => [s.prog, sname(s), s.sem || '', jorLabel(s.jor), s.insc, s.nApr, s.nLost,
       s.lostRecs.map(r => `${r.asig} (${fmtNum(r.final, 2)}${q5Tag(r) ? '; ' + q5Tag(r) : ''})`).join('; '), s.nZeroLost, s.impl, '']));
-  const det = [['Programa', 'Estudiante', 'Semestre est.', 'Jornada', 'Asignatura', 'Semestre asig.', 'Grupo', 'Docente', 'Básico', 'Intermedio', 'Apropiación', 'Avanza', 'Promedio 4 momentos', '5.º momento', 'Nota final', 'Resultado', 'Tiene nota 0,0']];
-  for (const s of studs) for (const r of s.lostRecs) det.push([s.prog, sname(s), s.sem || '', jorLabel(s.jor), r.asig, r.sem || '', grpLabel(r.grp), dname(r), n2(r.b), n2(r.i), n2(r.a), n2(r.f), n2(r.avg4), r.q5 == null ? '' : r.q5, n2(r.final), q5Tag(r) ? 'Reprobada (' + q5Tag(r) + ')' : FIN_LABEL[r.fin], r.zeros > 0 ? 'Sí' : 'No']);
+  const det = [['Programa', 'Estudiante', 'Semestre est.', 'Jornada', 'Asignatura', 'Semestre asig.', 'Grupo', 'Docente', 'Básico', 'Intermedio', 'Apropiación', 'Avanza', 'Promedio 4 momentos', 'Status 4.º momento (Excel)', '5.º momento', 'Nota final', 'Resultado', 'Tiene nota 0,0']];
+  for (const s of studs) for (const r of s.lostRecs) det.push([s.prog, sname(s), s.sem || '', jorLabel(s.jor), r.asig, r.sem || '', grpLabel(r.grp), dname(r), n2(r.b), n2(r.i), n2(r.a), n2(r.f), n2(r.avg4), r.st4 == null ? '' : r.st4, r.q5 == null ? '' : r.q5, n2(r.final), q5Tag(r) ? 'Reprobada (' + q5Tag(r) + ')' : FIN_LABEL[r.fin], r.zeros > 0 ? 'Sí' : 'No']);
   const asig = [['Programa', 'Asignatura', 'Inscritos', 'Perdieron', '% pérdida', 'Promedio nota final', 'Perdidas con 0,0', 'Notas incompletas']]
     .concat(closureSubjects(S.recs).sort((a, b) => b.lost - a.lost || a.asig.localeCompare(b.asig, 'es')).map(g => [g.prog, g.asig, g.n, g.lost, isFinite(g.pct) ? Math.round(g.pct * 1000) / 10 : '', n2(g.avg), g.zero, g.inc]));
   const sheets = [
     { name: 'Resumen', aoa: resumen, widths: [58, 90], headRow: 7 },
     { name: 'Estudiantes', aoa: est, widths: [12, 34, 9, 11, 10, 10, 9, 80, 10, 60, 30] },
-    { name: 'Detalle perdidas', aoa: det, widths: [12, 34, 9, 11, 40, 9, 8, 30, 8, 10, 11, 8, 11, 10, 9, 34, 10] },
+    { name: 'Detalle perdidas', aoa: det, widths: [12, 34, 9, 11, 40, 9, 8, 30, 8, 10, 11, 8, 11, 12, 10, 9, 34, 10] },
     { name: 'Por asignatura', aoa: asig, widths: [12, 44, 10, 10, 10, 12, 12, 12] }
   ];
   const inc = S.recs.filter(r => r.fin === 'INC');

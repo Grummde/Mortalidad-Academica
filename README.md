@@ -36,7 +36,7 @@ Como la página es pública, cualquiera que conozca la dirección puede abrir el
 
 ## Formato esperado del Excel
 
-- Cada hoja de notas tiene una fila de encabezados con **NOMBRES** y **ASIGNATURA**, y columnas **BÁSICO, INTERMEDIO, APROPIACIÓN, AVANZA, SEMESTRE, JORNADA, DOCENTE** y, opcionalmente, **GRUPO**.
+- Cada hoja de notas tiene una fila de encabezados con **NOMBRES** y **ASIGNATURA**, y columnas **BÁSICO, INTERMEDIO, APROPIACIÓN, AVANZA, SEMESTRE, JORNADA, DOCENTE** y, opcionalmente, **GRUPO**, **NOTA FINAL** y **STATUS CUARTO MOMENTO**.
 - Se ignoran las filas vacías y los encabezados repetidos.
 - Si existe una hoja que empiece por «Informe», se toman de ahí la nota aprobatoria (B5), el promedio mínimo del quinto momento (B6) y la nota máxima (B7), y se compara el total institucional.
 - Los programas se toman del nombre de la hoja (por ejemplo, «TECNOLOGIA 2026-2»).
@@ -48,7 +48,10 @@ Cuando el Excel trae los cuatro momentos, el panel abre la pestaña **Cierre: as
 - **Nota final** = promedio de BÁSICO, INTERMEDIO, APROPIACIÓN y AVANZA (25 % cada uno, art. 52 del Reglamento Estudiantil). Se aprueba con 4,0 (o la nota de B5 del «Informe»).
 - **Pérdida:** nota final menor que la aprobatoria, aun con 5.º momento (art. 56). No se calcula la pérdida por inasistencia (art. 45).
 - **QUINTO MOMENTO** (columna opcional): una nota igual o mayor que la aprobatoria, o el texto «Aprobó» o «Sí», cuenta como aprobada con 5.º momento, solo si el promedio alcanzaba el mínimo (3,5).
-- **DEFINITIVA** o **NOTA FINAL** (columna opcional): si existe, el panel usa esa nota tal cual.
+- **NOTA FINAL** (columna opcional): promedio de los cuatro momentos calculado en el Excel. El panel la usa como nota final y comprueba que coincida con el promedio de las notas. Si queda entre 3,5 y 4,0, la asignatura se marca como reprobada que podía presentar 5.º momento.
+- **DEFINITIVA** (columna opcional): nota definitiva después del 5.º momento. Si existe, el panel la usa tal cual.
+- **STATUS CUARTO MOMENTO** (columna opcional, «Aprobó» o «Reprobó»): resultado del momento Avanza. El panel lo contrasta con la nota de Avanza, lo cuenta en el cierre y lo incluye en la hoja «Detalle perdidas».
+- Si el Informe del Excel muestra 0 en «Pierden Básico» o «Pierden Intermedio», las notas de las hojas están guardadas como texto: el panel las lee, pero las fórmulas del Informe no.
 - Las inscripciones a las que les falta algún momento no se clasifican y salen en la hoja «Notas incompletas».
 - **Excel:** hojas Resumen, Estudiantes, Detalle perdidas, Por asignatura y, si aplica, Notas incompletas.
 - **PDF:** el botón abre el cuadro de impresión del navegador; elija «Guardar como PDF». El documento sale en horizontal, con resumen por programa, lista de estudiantes, asignaturas con pérdidas y espacios de firma.
